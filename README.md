@@ -9,9 +9,14 @@ then for higher frame rates and a correct picture.
 > of the game. The project is not affiliated with or endorsed by the game's developer
 > or publisher.
 
+> **The program is called `gtlauncher.exe` and its window is titled `ReVIctory`.**
+> This repository does not build or ship anything called `VIlauncher.exe`. If the
+> launcher you are opening has another name, it is a different program; use the
+> `gtlauncher.exe` built below.
+
 - [Status](#status)
 - [Requirements](#requirements)
-- [Quick start](#quick-start)
+- [Install (step by step)](#install-step-by-step)
 - [The launcher](#the-launcher)
 - [Script options](#script-options)
 - [The portable scripts](#the-portable-scripts)
@@ -72,35 +77,104 @@ traced indirect light), no popping objects, the intro movie playing as it should
   and the MSVC build tools (Visual Studio Build Tools, "Desktop development with C++")
 - Your own dump of the game
 
-## Quick start
+## Install (step by step)
 
-1. **Get the code.**
+Do these steps from a normal PowerShell window, **not** as administrator: the graphics
+driver then keeps its shader cache in the usual place.
 
-   ```powershell
-   git clone https://github.com/DM-droid-afk/gtlauncher.git
-   cd gtlauncher
-   copy victory.example.toml victory.toml
-   ```
+### 1. Install the prerequisites (once)
 
-   Edit `victory.toml` and set `[paths].game_dir` to your game folder (the folder that
-   holds `game_scarlett_master.exe`); steps 3 and 4 read the game's shaders from there.
-   Everything the runtime writes goes to `%LOCALAPPDATA%\revictory` unless you set
-   `cache_dir` or `data_dir` (keep them **outside** this folder).
+- **Rust**: install it from [rustup.rs](https://rustup.rs/). The version used by this
+  project is pinned in `rust-toolchain.toml`; rustup installs it automatically.
+- **MSVC build tools**: install Visual Studio 2022 **Build Tools** and select
+  **Desktop development with C++**. The full Visual Studio IDE is not needed.
 
-2. **Build** (several minutes the first time, two or three after):
+Close and reopen PowerShell after installing, then check:
 
-   ```powershell
-   cargo build --locked --release -p gtlauncher
-   ```
+```powershell
+cargo --version
+rustc --version
+```
 
-3. **Put `target\release\gtlauncher.exe` into the game's folder and start it.** Without
-   arguments it opens [the launcher](#the-launcher), which needs nothing else next to
-   it: the game is found there, and AMD's FidelityFX DLLs are inside the executable.
+### 2. Get the code
 
-4. **Press Translate** (minutes; can be stopped and resumed), **then Warm used.** "Warm
-   all" makes every pipeline ever recorded, about an hour the first time.
+```powershell
+git clone https://github.com/DM-droid-afk/Gtlauncher.git
+cd Gtlauncher
+```
 
-5. **Press Play.** Defaults: capped at 30 fps, the intro plays, the game's own upscaler.
+### 3. Build the launcher
+
+```powershell
+cargo build --locked --release -p gtlauncher
+```
+
+The first build takes several minutes. When it finishes, the program is here:
+
+```text
+target\release\gtlauncher.exe
+```
+
+You can confirm it exists with:
+
+```powershell
+Get-Item .\target\release\gtlauncher.exe
+```
+
+### 4. Put the launcher next to your game (recommended)
+
+Copy `target\release\gtlauncher.exe` into the folder that holds your
+`game_scarlett_master.exe`. Started there, the launcher finds the game by itself.
+
+You can also keep it anywhere and choose the executable from the launcher with
+**GAME & TOOLS → BROWSE**.
+
+`victory.toml` is **optional for the launcher**: the launcher passes the chosen game
+folder itself. Copy `victory.example.toml` to `victory.toml` and edit `[paths].game_dir`
+only if you use `scripts\play.ps1` or want to set `cache_dir` / `data_dir` manually.
+Everything the runtime writes goes to `%LOCALAPPDATA%\revictory` by default; keep those
+folders **outside** the repository.
+
+### 5. Open the launcher
+
+Double-click `gtlauncher.exe` or run:
+
+```powershell
+.\target\release\gtlauncher.exe
+```
+
+The window is titled **ReVIctory**. If you see a window called **VIlauncher**, you are
+running a different program and none of these settings apply.
+
+Check that the game was found: the bottom bar should say **READY TO PLAY** and the
+Game & Tools tab should show the executable. If not, press **BROWSE** and select
+`game_scarlett_master.exe`.
+
+You can also run the built-in check:
+
+```powershell
+.\target\release\gtlauncher.exe doctor
+```
+
+It reports the CPU, configuration, game folder, cache/data folders and AMD's DLLs.
+
+### 6. Prepare the shaders and pipelines
+
+1. Press **TRANSLATE**. This takes minutes the first time and can be stopped and
+   resumed.
+2. Press **WARM USED** to compile the pipelines your runs have used so far.
+   **WARM ALL** compiles everything ever recorded (about an hour the first time).
+3. You only need to repeat this after a translator update, a new build or a new GPU
+   driver.
+
+The launcher stops a preparation job automatically if it prints nothing for 15 minutes,
+so it cannot stay on a progress bar for ever. **CANCEL** stops it at once.
+`VICTORY_PREP_TIMEOUT=<seconds>` changes the limit (`0` disables it).
+
+### 7. Play
+
+Press **PLAY**. The launcher hides while the game runs and comes back with the exit
+code. Defaults: capped at 30 fps, the intro plays, the game's own upscaler.
 
 **From the script instead**, with a `diag` build, which logs in detail and is what all
 measurements are made with:
@@ -113,10 +187,8 @@ cargo build --locked --profile diag -p gtlauncher --features diagnostics
 ```
 
 Use your own executable's path; `-Build release` plays the release build. The first
-line printed names the `gtlauncher.exe` it runs.
-
-Run either from a normal account window, not as administrator: the driver then keeps
-its shader cache in the usual place.
+line printed names the `gtlauncher.exe` it runs. The script needs `[paths].game_dir` in
+`victory.toml`, or `-Exe`.
 
 Translate again only when the shader translator changes (the release notes or a commit
 will say so). Warm again after a new build or a new GPU driver.
@@ -125,6 +197,16 @@ will say so). Warm again after a new build or a new GPU driver.
 with many tabs, Discord or its hardware acceleration, AMD Chat, screen recorders):
 Windows gives the game less video memory while they run. Each copy of the game commits
 about 30 GB of memory, so make sure no earlier copy of `gtlauncher.exe` is still running.
+
+### If it does not get past the launcher window
+
+1. Confirm the window title is **ReVIctory**, not some other launcher.
+2. Run `gtlauncher.exe doctor` and read the lines marked `[!]`.
+3. Make sure `game_scarlett_master.exe` is selected: without it **PLAY** can only ask
+   for the game.
+4. Read `%LOCALAPPDATA%\revictory\logs\launcher-output.txt` (logs of the last job) and
+   the newest `play-*.log` in the same folder.
+5. Run from a normal account, not as administrator, and close other GPU-heavy programs.
 
 ## The launcher
 
