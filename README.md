@@ -198,6 +198,25 @@ with many tabs, Discord or its hardware acceleration, AMD Chat, screen recorders
 Windows gives the game less video memory while they run. Each copy of the game commits
 about 30 GB of memory, so make sure no earlier copy of `gtlauncher.exe` is still running.
 
+### Updating the launcher
+
+On start the launcher quietly checks this repository's latest GitHub release; when one
+is newer, the bottom bar says so. **GAME & TOOLS → CHECK FOR UPDATE** asks before
+downloading, then stages the new `gtlauncher.exe` next to the running one. Close the
+launcher and it swaps the file and starts again. If antivirus or a locked file holds the
+swap up, it retries for a while and writes `gtlauncher-update.log` beside the executable.
+
+From a terminal:
+
+```powershell
+.\gtlauncher.exe update --check
+.\gtlauncher.exe update --install
+```
+
+Only the executable is replaced; settings and caches in `%LOCALAPPDATA%\revictory` stay.
+Releases are built from `v*` tags by `.github/workflows/release.yml`, which refuses a tag
+that does not match the version in `Cargo.toml`.
+
 ### If it does not get past the launcher window
 
 1. Confirm the window title is **ReVIctory**, not some other launcher.

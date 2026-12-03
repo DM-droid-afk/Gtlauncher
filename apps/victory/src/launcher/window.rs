@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::{Mutex, OnceLock};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use anyhow::Result;
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -228,7 +228,7 @@ const WIDGETS: [Widget; 36] = [
     button(What::Warm, Scope::Tab(Tab::Tools), "WARM USED", [260, 336, 204, 42], "Compiles what you have met so far, so it does not stutter next time."),
     button(What::WarmAll, Scope::Tab(Tab::Tools), "WARM ALL", [478, 336, 204, 42], "Compiles everything ever recorded. Long the first time; goes on where it was stopped."),
     button(What::ToolsLogs, Scope::Tab(Tab::Tools), "OPEN LOGS FOLDER", [42, 438, 240, 40], "Opens the folder where run logs and launcher output are kept."),
-    button(What::Update, Scope::Tab(Tab::Tools), "CHECK FOR UPDATE", [300, 438, 240, 40], "Checks GitHub for a newer gtlauncher.exe and downloads it next to this program; it replaces this program and restarts when it exits."),
+    button(What::Update, Scope::Tab(Tab::Tools), "CHECK FOR UPDATE", [300, 438, 240, 40], "Checks GitHub for a newer gtlauncher.exe and asks before downloading it; the update replaces this program and restarts when it exits."),
     // --- Global bottom bar ---
     Widget { what: What::StatusArea, scope: Scope::Global, kind: Kind::BottomLink, label: "System status", help: "Click to open Game & Tools or locate the game executable.", at: [28, 572, 850, 64] },
     button(What::Play, Scope::Global, "PLAY", [896, 578, 228, 52], "Starts the game. This window comes back when it ends."),
@@ -290,6 +290,7 @@ struct State {
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 static DPI: AtomicU32 = AtomicU32::new(96);
+static UPDATING: AtomicBool = AtomicBool::new(false);
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     STATE.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(f)
@@ -1371,31 +1372,48 @@ pub(super) fn say(window: HWND, text: &str) {
 }
 
 /// A user clicked "CHECK FOR UPDATE" in the Tools tab.
-/// Runs the GitHub release check on a background thread so the window stays
-/// responsive, then reports the outcome as the bottom status line.
+/// Checks on a background thread, asks before downloading, and reports the
+/// outcome as the bottom status line. Only one check can run at a time.
 fn update_click(window: HWND) {
+    if UPDATING.swap(true, Ordering::AcqRel) {
+        status(window, "An update check is already running.");
+        return;
+    }
+    status(window, "Checking GitHub for updates...");
     let target = window as usize;
     std::thread::spawn(move || {
-        let outcome = crate::update::check_for_update();
-        let info = outcome.as_ref().ok().and_then(|o| o.clone());
-        if let Some(info) = info {
-            if let Err(e) = crate::update::apply_update(&info) {
-                status(target as HWND, &format!("Update failed: {e:#}"));
-            } else {
-                status(
-                    target as HWND,
+        update_flow(target as HWND);
+        UPDATING.store(false, Ordering::Release);
+    });
+}
+
+fn update_flow(window: HWND) {
+    match crate::update::check_for_update() {
+        Result::Err(e) => status(window, &format!("Update check failed: {e:#}")),
+        Result::Ok(None) => status(window, "gtlauncher is up to date."),
+        Result::Ok(Some(info)) => {
+            let question = format!(
+                "gtlauncher {} is available (you have v{}).\n\nDownload it now?\n\nIt replaces gtlauncher.exe and restarts the launcher when this window closes.",
+                info.version(),
+                env!("CARGO_PKG_VERSION")
+            );
+            if !ask(window, "Update available", &question) {
+                status(window, &format!("Update {} skipped.", info.version()));
+                return;
+            }
+            status(window, &format!("Downloading gtlauncher {}...", info.version()));
+            match crate::update::apply_update(&info) {
+                Result::Ok(()) => status(
+                    window,
                     &format!(
                         "Update {} downloaded next to gtlauncher.exe; it replaces gtlauncher.exe and restarts when this program exits.",
-                        info.tag_name
+                        info.version()
                     ),
-                );
+                ),
+                Result::Err(e) => status(window, &format!("Update failed: {e:#}")),
             }
-        } else if outcome.is_err() {
-            status(target as HWND, &format!("Update check failed: {}", outcome.err().unwrap()));
-        } else {
-            status(target as HWND, "gtlauncher is up to date.");
         }
-    });
+    }
 }
 
 fn check_update_on_startup(window: HWND) {
@@ -1404,11 +1422,26 @@ fn check_update_on_startup(window: HWND) {
         let Some(info) = crate::update::check_for_update().ok().flatten() else { return };
         with(|s| {
             if s.status == "Ready." || s.status.starts_with("Choose the game's executable") {
-                s.status = format!("Update {} available (Game & Tools > CHECK FOR UPDATE).", info.tag_name);
+                s.status = format!(
+                    "Update {} available (Game & Tools > CHECK FOR UPDATE).",
+                    info.version()
+                );
             }
         });
         again(target as HWND);
     });
+}
+
+fn ask(window: HWND, title: &str, text: &str) -> bool {
+    // SAFETY: NUL-terminated texts, and a question with Yes/No buttons.
+    unsafe {
+        MessageBoxW(
+            window,
+            wide(text).as_ptr(),
+            wide(title).as_ptr(),
+            MB_YESNO | MB_ICONQUESTION,
+        ) == IDYES
+    }
 }
 
 pub(super) fn hide(window: HWND) {

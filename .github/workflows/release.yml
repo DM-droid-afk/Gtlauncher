@@ -1,0 +1,57 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    name: Windows launcher release
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      # The version and components pinned in rust-toolchain.toml.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Check the tag matches the launcher version
+        shell: pwsh
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          $metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          $version = $metadata.packages |
+              Where-Object { $_.name -eq 'gtlauncher' } |
+              Select-Object -ExpandProperty version
+          $tag = $env:TAG_NAME.TrimStart('v')
+          if ($tag -ne $version) {
+              throw "tag $env:TAG_NAME does not match the gtlauncher version $version"
+          }
+      - name: Build the launcher
+        run: cargo build --locked --release -p gtlauncher
+      - name: Name the asset
+        shell: pwsh
+        run: Copy-Item target/release/gtlauncher.exe gtlauncher.exe
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          gh release view $env:TAG_NAME --json tagName *> $null
+          if ($LASTEXITCODE -eq 0) {
+              gh release upload $env:TAG_NAME gtlauncher.exe --clobber
+          } else {
+              gh release create $env:TAG_NAME gtlauncher.exe --title $env:TAG_NAME --generate-notes --verify-tag
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
