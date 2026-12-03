@@ -22,7 +22,6 @@ const UPDATE_HELPER_WAIT_SECS: u64 = 2;
 pub struct ReleaseInfo {
     pub tag_name: String,
     pub asset_url: String,
-    pub asset_name: String,
 }
 
 /// Check the GitHub API for the latest release and compare with the current version.
@@ -48,11 +47,7 @@ pub fn check_for_update() -> Result<Option<ReleaseInfo>> {
     let asset_url = format!(
         "https://github.com/DM-droid-afk/Gtlauncher/releases/download/{tag_name}/{EXE_NAME}"
     );
-    Ok(Some(ReleaseInfo {
-        tag_name,
-        asset_url,
-        asset_name: EXE_NAME.to_owned(),
-    }))
+    Ok(Some(ReleaseInfo { tag_name, asset_url }))
 }
 
 /// Download the new gtlauncher.exe next to the current executable as `<exe>.new`.
@@ -62,7 +57,7 @@ pub fn download_update(info: &ReleaseInfo) -> Result<PathBuf> {
         .and_then(|p| p.parent().map(PathBuf::from))
         .unwrap_or_default();
     let dest = here.join(format!("{EXE_NAME}.new"));
-    let mut resp = ureq::get(&info.asset_url)
+    let resp = ureq::get(&info.asset_url)
         .set("User-Agent", "gtlauncher")
         .call()
         .with_context(|| format!("could not download update from {}", info.asset_url))?;
@@ -126,42 +121,35 @@ fn version_gt(a: &str, b: &str) -> Result<bool> {
 /// Extracts the `"tag_name": "..."` value from a GitHub API JSON response body.
 fn extract_tag_name(body: &str) -> Option<String> {
     let key = "\"tag_name\"";
-    let mut pos = 0;
-    while let Some(at) = body[pos..].find(key) {
-        let start = pos + at + key.len();
-        let rest = &body[start..];
-        let colon = rest.find(':')?;
-        let after_colon = &rest[colon + 1..];
-        let quote_start = after_colon.find('"')?;
-        let value_start = quote_start + 1;
-        let value_end = after_colon[value_start..].find('"')?;
-        return Some(after_colon[value_start..value_start + value_end].to_owned());
-    }
-    None
+    let at = body.find(key)?;
+    let start = at + key.len();
+    let rest = &body[start..];
+    let colon = rest.find(':')?;
+    let after_colon = &rest[colon + 1..];
+    let quote_start = after_colon.find('"')?;
+    let value_start = quote_start + 1;
+    let value_end = after_colon[value_start..].find('"')?;
+    Some(after_colon[value_start..value_start + value_end].to_owned())
 }
 
 /// Entry point from the CLI: check for an update, and optionally install it.
 pub fn run(check: bool, install: bool) -> Result<()> {
-    match check_for_update() {
-        Ok(None) => {
-            println!("gtlauncher is up to date (v{})", env!("CARGO_PKG_VERSION"));
-            Ok(())
+    let updated = check_for_update()?;
+    if let Some(info) = updated {
+        println!(
+            "New gtlauncher v{} is available (you have v{}).",
+            info.tag_name,
+            env!("CARGO_PKG_VERSION")
+        );
+        if install {
+            apply_update(&info)?;
+            println!("Update downloaded to gtlauncher.exe.new next to gtlauncher.exe.");
+            println!("It will replace gtlauncher.exe and restart when this process exits.");
         }
-        Ok(Some(info)) => {
-            println!(
-                "New gtlauncher v{} is available (you have v{})",
-                info.tag_name,
-                env!("CARGO_PKG_VERSION")
-            );
-            if install {
-                apply_update(&info)?;
-                println!("Update downloaded to gtlauncher.exe.new next to gtlauncher.exe.");
-                println!("It will replace gtlauncher.exe and restart when this process exits.");
-            }
-            Ok(())
-        }
-        Err(e) => Err(e),
+    } else if check {
+        println!("gtlauncher is up to date (v{}).", env!("CARGO_PKG_VERSION"));
     }
+    Ok(())
 }
 
 #[cfg(test)]

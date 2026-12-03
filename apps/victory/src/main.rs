@@ -322,7 +322,7 @@ fn main() -> Result<()> {
             run::run(&exe, unimplemented, strict, execute, console)
         }
         Command::Update { check, install } => {
-            update::run(check, install)?;
+            update::run(check, install)
         }
         #[cfg(all(windows, feature = "diagnostics"))]
         Command::Replay(options) => replay::run(options),

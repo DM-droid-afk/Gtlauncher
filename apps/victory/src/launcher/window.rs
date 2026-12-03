@@ -4,8 +4,6 @@
 //! the GTA VI-styled ReVIctory emblem centered on Home and a persistent bottom
 //! launch dock with Play on the right.
 
-use crate::update;
-
 use std::ffi::c_void;
 use std::path::Path;
 use std::ptr::{null, null_mut};
@@ -1378,21 +1376,24 @@ pub(super) fn say(window: HWND, text: &str) {
 fn update_click(window: HWND) {
     let target = window as usize;
     std::thread::spawn(move || {
-        match crate::update::check_for_update() {
-            Ok(update) => match update {
-                None => status(target as HWND, "gtlauncher is up to date."),
-                Some(info) => match crate::update::apply_update(&info) {
-                    Ok(()) => status(
-                        target as HWND,
-                        &format!(
-                            "Update v{} downloaded next to gtlauncher.exe; it replaces gtlauncher.exe and restarts when this program exits.",
-                            info.tag_name
-                        ),
+        let outcome = crate::update::check_for_update();
+        let info = outcome.as_ref().ok().and_then(|o| o.clone());
+        if let Some(info) = info {
+            if let Err(e) = crate::update::apply_update(&info) {
+                status(target as HWND, &format!("Update failed: {e:#}"));
+            } else {
+                status(
+                    target as HWND,
+                    &format!(
+                        "Update v{} downloaded next to gtlauncher.exe; it replaces gtlauncher.exe and restarts when this program exits.",
+                        info.tag_name
                     ),
-                    Err(e) => status(target as HWND, &format!("Update failed: {e:#}")),
-                },
-            },
-            Err(e) => status(target as HWND, &format!("Update check failed: {e:#}")),
+                );
+            }
+        } else if outcome.is_err() {
+            status(target as HWND, &format!("Update check failed: {}", outcome.err().unwrap()));
+        } else {
+            status(target as HWND, "gtlauncher is up to date.");
         }
     });
 }
