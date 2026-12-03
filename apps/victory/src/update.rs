@@ -22,6 +22,7 @@ const UPDATE_HELPER_WAIT_SECS: u64 = 2;
 pub struct ReleaseInfo {
     pub tag_name: String,
     pub asset_url: String,
+    pub html_url: String,
 }
 
 /// Check the GitHub API for the latest release and compare with the current version.
@@ -39,15 +40,15 @@ pub fn check_for_update() -> Result<Option<ReleaseInfo>> {
     let body = resp.into_string().context("could not read GitHub releases response")?;
     let tag_name = extract_tag_name(&body).context("release has no tag_name")?;
     let tag_version = tag_name.trim_start_matches('v');
-    // Simple semver comparison: major.minor.patch
-    let newer = version_gt(tag_version, current)?;
-    if !newer {
+    if !version_gt(tag_version, current)? {
         return Ok(None);
     }
-    let asset_url = format!(
-        "https://github.com/DM-droid-afk/Gtlauncher/releases/download/{tag_name}/{EXE_NAME}"
-    );
-    Ok(Some(ReleaseInfo { tag_name, asset_url }))
+    let asset_url = extract_asset_url(&body, EXE_NAME).unwrap_or_else(|| {
+        format!("https://github.com/DM-droid-afk/Gtlauncher/releases/download/{tag_name}/{EXE_NAME}")
+    });
+    let html_url = extract_json_string(&body, "html_url")
+        .unwrap_or_else(|| format!("https://github.com/DM-droid-afk/Gtlauncher/releases/tag/{tag_name}"));
+    Ok(Some(ReleaseInfo { tag_name, asset_url, html_url }))
 }
 
 /// Download the new gtlauncher.exe next to the current executable as `<exe>.new`.
@@ -61,10 +62,18 @@ pub fn download_update(info: &ReleaseInfo) -> Result<PathBuf> {
         .set("User-Agent", "gtlauncher")
         .call()
         .with_context(|| format!("could not download update from {}", info.asset_url))?;
-    let mut file = fs::File::create(&dest).with_context(|| format!("could not create {dest:?}"))?;
-    std::io::copy(&mut resp.into_reader(), &mut file)
-        .with_context(|| format!("failed writing {dest:?}"))?;
+    let mut bytes = Vec::new();
+    std::io::copy(&mut resp.into_reader(), &mut bytes)
+        .with_context(|| format!("failed downloading {}", info.asset_url))?;
+    validate_exe(&bytes)?;
+    fs::write(&dest, &bytes).with_context(|| format!("could not write {dest:?}"))?;
     Ok(dest)
+}
+
+fn validate_exe(bytes: &[u8]) -> Result<()> {
+    anyhow::ensure!(bytes.len() > 1024, "downloaded update is too small");
+    anyhow::ensure!(bytes.starts_with(b"MZ"), "downloaded update is not a Windows executable");
+    Ok(())
 }
 
 /// Trigger self-update: download the new exe and arrange for it to replace
@@ -120,10 +129,13 @@ fn version_gt(a: &str, b: &str) -> Result<bool> {
 
 /// Extracts the `"tag_name": "..."` value from a GitHub API JSON response body.
 fn extract_tag_name(body: &str) -> Option<String> {
-    let key = "\"tag_name\"";
-    let at = body.find(key)?;
-    let start = at + key.len();
-    let rest = &body[start..];
+    extract_json_string(body, "tag_name")
+}
+
+fn extract_json_string(body: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let at = body.find(&needle)?;
+    let rest = &body[at + needle.len()..];
     let colon = rest.find(':')?;
     let after_colon = &rest[colon + 1..];
     let quote_start = after_colon.find('"')?;
@@ -132,15 +144,35 @@ fn extract_tag_name(body: &str) -> Option<String> {
     Some(after_colon[value_start..value_start + value_end].to_owned())
 }
 
+/// Finds a release asset download URL by asset name in a GitHub release JSON body.
+fn extract_asset_url(body: &str, wanted: &str) -> Option<String> {
+    let mut rest = body;
+    while let Some(pos) = rest.find("\"browser_download_url\"") {
+        rest = &rest[pos + "\"browser_download_url\"".len()..];
+        let colon = rest.find(':')?;
+        let after = &rest[colon + 1..];
+        let q1 = after.find('"')?;
+        let vstart = q1 + 1;
+        let vend = after[vstart..].find('"')?;
+        let url = &after[vstart..vstart + vend];
+        if url.rsplit('/').next() == Some(wanted) {
+            return Some(url.to_owned());
+        }
+        rest = &after[vstart + vend..];
+    }
+    None
+}
+
 /// Entry point from the CLI: check for an update, and optionally install it.
 pub fn run(check: bool, install: bool) -> Result<()> {
     let updated = check_for_update()?;
     if let Some(info) = updated {
         println!(
-            "New gtlauncher v{} is available (you have v{}).",
+            "New gtlauncher {} is available (you have v{}).",
             info.tag_name,
             env!("CARGO_PKG_VERSION")
         );
+        println!("Release: {}", info.html_url);
         if install {
             apply_update(&info)?;
             println!("Update downloaded to gtlauncher.exe.new next to gtlauncher.exe.");
@@ -179,5 +211,20 @@ mod tests {
     fn extracts_tag_name_with_spaces() {
         let json = r#"{ "tag_name": "v0.2.0-beta" }"#;
         assert_eq!(extract_tag_name(json).as_deref(), Some("v0.2.0-beta"));
+    }
+
+    #[test]
+    fn extracts_asset_url() {
+        let json = r#"{"assets":[{"name":"gtlauncher.exe","browser_download_url":"https://github.com/DM-droid-afk/Gtlauncher/releases/download/v0.1.1/gtlauncher.exe"}]}"#;
+        assert_eq!(
+            extract_asset_url(json, "gtlauncher.exe").as_deref(),
+            Some("https://github.com/DM-droid-afk/Gtlauncher/releases/download/v0.1.1/gtlauncher.exe")
+        );
+    }
+
+    #[test]
+    fn rejects_non_exe_download() {
+        assert!(validate_exe(b"not an exe").is_err());
+        assert!(validate_exe(b"MZ").is_err());
     }
 }

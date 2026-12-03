@@ -1385,7 +1385,7 @@ fn update_click(window: HWND) {
                 status(
                     target as HWND,
                     &format!(
-                        "Update v{} downloaded next to gtlauncher.exe; it replaces gtlauncher.exe and restarts when this program exits.",
+                        "Update {} downloaded next to gtlauncher.exe; it replaces gtlauncher.exe and restarts when this program exits.",
                         info.tag_name
                     ),
                 );
@@ -1395,6 +1395,19 @@ fn update_click(window: HWND) {
         } else {
             status(target as HWND, "gtlauncher is up to date.");
         }
+    });
+}
+
+fn check_update_on_startup(window: HWND) {
+    let target = window as usize;
+    std::thread::spawn(move || {
+        let Some(info) = crate::update::check_for_update().ok().flatten() else { return };
+        with(|s| {
+            if s.status == "Ready." || s.status.starts_with("Choose the game's executable") {
+                s.status = format!("Update {} available (Game & Tools > CHECK FOR UPDATE).", info.tag_name);
+            }
+        });
+        again(target as HWND);
     });
 }
 
@@ -1846,6 +1859,7 @@ pub(super) fn run() -> Result<()> {
         sync_edits(window, Tab::Home);
         show(window, first);
         refresh_cache(window);
+        check_update_on_startup(window);
         ShowWindow(window, SW_SHOW);
         let mut message = MSG::default();
         while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
