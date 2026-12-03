@@ -321,8 +321,25 @@ asked". The settings probe (`crates/victory-hle/src/title_settings.rs`,
 appear and whenever one changes: "title settings: the live quality levels". Read that line once to
 learn which levels the console build actually runs at before choosing values.
 
-Per the user's call (2026-11-27), no lower preset is wired into `play.ps1`: this is a tool for
-measured A/B runs, not a default.
+Per the user's call (2026-11-27), no lower preset was wired into `play.ps1` then: it was a tool for
+measured A/B runs, not a default. The launcher's low-detail mode (E2, 2026-12-02) now uses it.
+
+### E2. Implemented: `VICTORY_NEAR_ONLY` (draw distance)
+
+`crates/victory-hle/src/title_near.rs`. `ApplySystemSettingsToRenderer` (+0x22434a0) copies the
+settings object's `lodScale` into the renderer's global `+0xa15e200`; everything that scales LOD
+distances reads that global, so a thread of ours looks at it every 250 ms and puts the scale asked
+for (0.05 to 1.0) back when the title has written a sane value (0.05 to 4) there. No title byte
+changes, and the title's next apply is followed by the same write. The build is checked by the
+settings getter's bytes (`victory_loader::title_quality::TITLE`, as the probe does) before
+anything is written, so another build is left alone. This is a picture change, not a fix: what the
+title culls for streaming is its own, and only what it draws is affected. Tests: the scale's
+parsing.
+
+The launcher's **Low-detail mode** (and `scripts\play.ps1 -NoLowDetail` to leave it out) combines
+this with `VICTORY_TITLE_QUALITY` at every lowest level, `VICTORY_TEXTURE_MAX=512` and
+`VICTORY_TITLE_TEX_POOL_MB=1024`: textures capped at 512 texels a side, a 1 GB texture level
+pool instead of 6,236 MB, and the world drawn only close by. On by default since 2026-12-02.
 
 ## F. scalingMode is a post-upscale resolution scale (not tried)
 

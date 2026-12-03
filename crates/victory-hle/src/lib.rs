@@ -23,6 +23,8 @@ mod title_stream;
 pub use title_pump::asked as title_pump_asked;
 #[cfg(windows)]
 mod title_settings;
+#[cfg(windows)]
+mod title_near;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod title_cheats;
 /// What the title's settings update calls first when the overlay's menu may

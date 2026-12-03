@@ -64,8 +64,11 @@ memory pools are on for Series S (`IsSeriesS` +0x75140) or with `+enableSharedPo
 `+disableSharedPools`), `+randomDebugMemoryFilling` (+0x220ff25, heap debug fill).
 
 **`-skipToIIS`** (only as the first argument) sets `+0x74fc238`, read twice in `+0x2348ed0`, which
-then calls `+0x198bb60(handle, 100.0f)`. A developer start shortcut by the look of it; not
-tried, not menu related.
+then calls `+0x198bb60(handle, 100.0f)`. A developer start shortcut by the look of it; not tried.
+**The layer now passes it by default**, as the title's first argument, from the launcher's
+"Skip prologue (start with Jason)" switch or `scripts\play.ps1` (on unless `-NoSkipPrologue`),
+so the prologue is skipped and play starts at the first part with Jason. If the build ignores
+it, the prologue plays as usual.
 
 **`-forcepack` / `.forcepack`** (+0x45c9e5c in `+0x45c9d90`): a content change set is applied even
 when its conditions fail if the string passed with it (its name or path) contains this. Only

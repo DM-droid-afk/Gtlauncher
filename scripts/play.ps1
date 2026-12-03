@@ -25,6 +25,12 @@
 # -Borderless   the window over the whole primary screen without a frame, the picture at its own size in the
 #               middle, black around it where the screen is wider (3840x2160 on 5120x2160: 640 columns each side);
 #               without it the window keeps the picture's 16:9 inside the work area (3754x2112 there), scaled.
+# -SkipPrologue starts at the first playable part with Jason, past the prologue, through the title's own
+#               -skipToIIS developer start flag (its first argument). On by default; -NoSkipPrologue plays
+#               the prologue. In-game cutscenes and the story after it are unchanged.
+# -LowDetail    the world at the lowest detail: textures capped at 512 texels a side, the title's texture
+#               level pool at 1 GB, every quality level at its lowest, and the draw distance at 40 %
+#               (VICTORY_NEAR_ONLY). On by default; -NoLowDetail gives the console's picture back.
 # -Build        target\diag (the default, the build all measurements are of) or target\release
 #               Light DRED is requested by default for diag and requires --features diagnostics.
 # -Fast         the renderer patches and switches measured to save time but still off by default:
@@ -139,6 +145,10 @@ param(
     [switch]$FrameGen,
     [switch]$Borderless,
     [switch]$SkipIntro,
+    [switch]$SkipPrologue,
+    [switch]$NoSkipPrologue,
+    [switch]$LowDetail,
+    [switch]$NoLowDetail,
     [ValidateSet('series-x', 'series-s')][string]$Console,
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
     [switch]$Fast,
@@ -169,6 +179,11 @@ if (-not $Safe) {
 if ($NoFast) { $Fast = $false }
 if ($NoStream) { $Stream = $false }
 if ($NoSoftPages) { $SoftPages = $false }
+# The prologue and the console's picture: past both by default (2026-12-02); the -No... switches bring them back.
+if (-not $NoSkipPrologue) { $SkipPrologue = $true }
+if ($NoSkipPrologue) { $SkipPrologue = $false }
+if (-not $NoLowDetail) { $LowDetail = $true }
+if ($NoLowDetail) { $LowDetail = $false }
 if (-not $Warm -and -not $Shaders -and -not $Exe) { Write-Host "-Exe <path of your own copy's executable> is needed (or -Warm, -Shaders)."; exit 1 }
 $settings = @{
     VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_RELAY = '2'; VICTORY_WIDE_BACK = '1'; VICTORY_CARD_REHASH_RUNS = '1'
@@ -207,6 +222,14 @@ if ($FrameGen) {
 }
 if ($Borderless) { $settings.VICTORY_BORDERLESS = '1' }
 if ($SkipIntro) { $settings.VICTORY_SKIP_BINK = 'intro' }
+if ($LowDetail) {
+    # Every quality level the console build fixes, at its lowest; textures capped at 512 texels a side and
+    # the title's texture level pool at its smallest; the draw distance at 40 % (the title's lodScale global).
+    $settings.VICTORY_TITLE_QUALITY = 'textureQuality=0,terrainQuality=0,terrainShadowQuality=0,treeQuality=0,imposterQuality=0,decalQuality=0,particleQuality=0,particleLightingQuality=0,reflectionQuality=0,mirrorQuality=0,hairQuality=0,ambientLightingQuality=0,lightingQuality=0,tessellation=0,volumetricsQuality=0,scatteringVolumeQuality=0,volumetricsLightingQuality=0,waterQuality=0,waterLightingQuality=0,waterReflectionQuality=0,waterRefractionQuality=0,waterSimulationQuality=0,waterTessellationQuality=0'
+    $settings.VICTORY_TEXTURE_MAX = '512'
+    $settings.VICTORY_TITLE_TEX_POOL_MB = '1024'
+    $settings.VICTORY_NEAR_ONLY = '0.4'
+}
 if ($Fast -or $Cbv) {
     $settings.VICTORY_PORT_GUARD = '1'; $settings.VICTORY_PORT_JOURNAL = '1'
     $settings.VICTORY_PORT_DESCRIPTORS = '1'; $settings.VICTORY_PORT_CONSTANTS = '1'
@@ -302,7 +325,8 @@ try {
     } else {
         $Exe = (Resolve-Path $Exe).Path
         $consoleArg = @(if ($Console) { '--console', $Console })
-        & $victory run $Exe --execute @consoleArg
+        $titleArg = @(if ($SkipPrologue) { '--', '-skipToIIS' })
+        & $victory run $Exe --execute @consoleArg @titleArg
         # How the process ended, in the log too: an abort or failed allocation (0xC0000409), a stack
         # overflow (0xC00000FD), an access violation (0xC0000005), Ctrl+C or the console closed
         # (0xC000013A), the device lost (0x887A0005), ended from outside, e.g. Task Manager (1).

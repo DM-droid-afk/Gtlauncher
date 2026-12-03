@@ -15,6 +15,7 @@ mod shader;
 mod translate;
 #[cfg(windows)]
 mod warm;
+mod update;
 
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -216,6 +217,16 @@ enum Command {
     /// Check this PC, the configuration, the folders and the FidelityFX DLLs
     /// and say what needs attention.
     Doctor,
+    /// Check for a newer gtlauncher.exe on GitHub releases and install it
+    /// without requiring a fresh build/install.
+    Update {
+        /// Only check for a newer version; do not download or install.
+        #[arg(long)]
+        check: bool,
+        /// Download and install an update if one is found (implies --check).
+        #[arg(long)]
+        install: bool,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -309,6 +320,9 @@ fn main() -> Result<()> {
         } => {
             victory_hle::runtime::set_title_args(title_args);
             run::run(&exe, unimplemented, strict, execute, console)
+        }
+        Command::Update { check, install } => {
+            update::run(check, install)?;
         }
         #[cfg(all(windows, feature = "diagnostics"))]
         Command::Replay(options) => replay::run(options),

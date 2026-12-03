@@ -18,6 +18,10 @@ rem                                  so). The menu (F1, Game settings) turns it 
 rem                                  The game's HUD is kept out of interpolation.
 rem   gtlauncher-play.cmd borderless    the whole screen without a frame, the picture at its own
 rem                                  size in the middle (black sides on a wider screen)
+rem   The prologue is skipped (the title's own -skipToIIS flag starts at the first part with
+rem   Jason) and the world is drawn at low detail (textures at most 512 texels a side, a 1 GB
+rem   texture level pool, every quality level at its lowest, draw distance 40 %) by default:
+rem   add noprologue to play the prologue, and nodetail for the console's picture back.
 rem   Streaming goes through the software page table by default, as scripts\play.ps1 does
 rem   (VICTORY_SOFT_PAGES=1 with the title's maps, the wide clamp batches and joined sends played with it).
 rem   gtlauncher-play.cmd nosoftpages   the streaming of the build of 2026-11-27 11:55 instead
@@ -40,10 +44,14 @@ set "VICTORY_FSR_VERSION="
 set "VICTORY_FSR_4K="
 set "VICTORY_FSR_FRAMEGEN="
 set "SOFT_PAGES=1"
+set "LOW_DETAIL=1"
+set "SKIP_PROLOGUE=1"
 :words
 if "%~1"=="" goto words_done
 if /i "%~1"=="raytracing" set VICTORY_BVH_BUILDER=1
 if /i "%~1"=="borderless" set VICTORY_BORDERLESS=1
+if /i "%~1"=="nodetail" set "LOW_DETAIL="
+if /i "%~1"=="noprologue" set "SKIP_PROLOGUE="
 if /i "%~1"=="softpages" set "SOFT_PAGES=1"
 if /i "%~1"=="nosoftpages" set "SOFT_PAGES="
 if /i "%~1"=="fsr3" set "VICTORY_FSR_VERSION=3"
@@ -65,6 +73,13 @@ set VICTORY_CLAMP_SCAN=1
 set VICTORY_JOIN_SEND=1
 echo Streaming through the software page table (softpages)
 :soft_done
+if not defined LOW_DETAIL goto detail_done
+set "VICTORY_TITLE_QUALITY=textureQuality=0,terrainQuality=0,terrainShadowQuality=0,treeQuality=0,imposterQuality=0,decalQuality=0,particleQuality=0,particleLightingQuality=0,reflectionQuality=0,mirrorQuality=0,hairQuality=0,ambientLightingQuality=0,lightingQuality=0,tessellation=0,volumetricsQuality=0,scatteringVolumeQuality=0,volumetricsLightingQuality=0,waterQuality=0,waterLightingQuality=0,waterReflectionQuality=0,waterRefractionQuality=0,waterSimulationQuality=0,waterTessellationQuality=0"
+set VICTORY_TEXTURE_MAX=512
+set VICTORY_TITLE_TEX_POOL_MB=1024
+set VICTORY_NEAR_ONLY=0.4
+echo Low detail: textures at most 512 texels a side, 1 GB level pool, draw distance 40 %%
+:detail_done
 if not defined VICTORY_FSR_VERSION goto fsr_done
 set "VICTORY_FSR_4K=%FSR_PROFILE%"
 if defined VICTORY_FIDELITYFX_DIR echo FSR %VICTORY_FSR_VERSION% %FSR_PROFILE%, AMD's DLL from %VICTORY_FIDELITYFX_DIR%
@@ -84,7 +99,11 @@ if defined SOFT_PAGES set "VICTORY_LOG_FILE=%~dp0gtlauncher-logs\play-%STAMP%-so
 echo Log: %VICTORY_LOG_FILE%
 
 pushd "%~dp0"
-"%~dp0gtlauncher.exe" run "%~dp0game_scarlett_master.exe" --execute
+if defined SKIP_PROLOGUE (
+    "%~dp0gtlauncher.exe" run "%~dp0game_scarlett_master.exe" --execute -- -skipToIIS
+) else (
+    "%~dp0gtlauncher.exe" run "%~dp0game_scarlett_master.exe" --execute
+)
 set "CODE=%ERRORLEVEL%"
 popd
 echo gtlauncher.exe ended with code %CODE% (0 is normal).

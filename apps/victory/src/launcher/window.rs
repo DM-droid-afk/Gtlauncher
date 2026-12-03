@@ -4,6 +4,8 @@
 //! the GTA VI-styled ReVIctory emblem centered on Home and a persistent bottom
 //! launch dock with Play on the right.
 
+use crate::update;
+
 use std::ffi::c_void;
 use std::path::Path;
 use std::ptr::{null, null_mut};
@@ -137,12 +139,15 @@ enum What {
     GpuOpt,
     Inplace,
     Threads,
+    LowDetail,
     Safe,
     Defaults,
     // Game & Tools tab
     Browse,
     Prepare,
     SkipIntro,
+    SkipPrologue,
+    Update,
     Shaders,
     Warm,
     WarmAll,
@@ -186,7 +191,7 @@ const fn button(what: What, scope: Scope, label: &'static str, at: [i32; 4], hel
     Widget { what, scope, kind: Kind::Button, label, help, at }
 }
 
-const WIDGETS: [Widget; 33] = [
+const WIDGETS: [Widget; 36] = [
     // --- Global top bar ---
     Widget { what: What::TabHome, scope: Scope::Global, kind: Kind::Tab, label: "HOME", help: "Launcher home screen.", at: [331, 12, 96, 28] },
     Widget { what: What::TabGraphics, scope: Scope::Global, kind: Kind::Tab, label: "GRAPHICS", help: "Upscaling, frame generation, frame cap, and display options.", at: [429, 12, 116, 28] },
@@ -213,16 +218,19 @@ const WIDGETS: [Widget; 33] = [
     perf_row(What::GpuOpt, Kind::Switch, "Extra GPU optimizations", 242, "Enables submission-time prep (full), aggressive barrier joining, enhanced target barriers, 256 KiB VRAM buffer placement, and fast legacy-mul shaders (requires Translate + Warm Used)."),
     perf_row(What::Inplace, Kind::Step, "In-place memory", 280, "Exposes title RAM directly to the GPU (ID3D12Device13) instead of shadow-copying it. Pins up to 4 GiB of RAM up front; no shader rebuild needed."),
     perf_row(What::Threads, Kind::Step, "Worker threads", 318, "Command-list translator (thin) and host-copy refresh (wide) threads. Auto scales to your CPU core count."),
+    perf_row(What::LowDetail, Kind::Switch, "Low-detail mode (near only)", 356, "Textures capped at 512 texels a side, the game's texture level pool at 1 GB, every quality level at its lowest, and the world drawn only close by (lodScale 40 %). For weak PCs."),
     button(What::Safe, Scope::Tab(Tab::Performance), "SAFE SETTINGS", [42, 392, 312, 36], "Turns the newer, faster ways off: the first thing to try when something is wrong."),
     button(What::Defaults, Scope::Tab(Tab::Performance), "RESTORE DEFAULTS", [370, 392, 312, 36], "Everything as it is recommended. The game's place stays."),
     // --- Game & Tools tab ---
     button(What::Browse, Scope::Tab(Tab::Tools), "BROWSE", [572, 106, 110, 40], "Where the game is. Found by itself if this program is in the game's folder."),
     row(What::Prepare, Tab::Tools, Kind::Switch, "Translate and warm before playing", 198, "Does both before every start. Quick when there is nothing new."),
     row(What::SkipIntro, Tab::Tools, Kind::Switch, "Skip starting intro", 240, "Skips only the game's 4K startup intro movie. In-game cutscenes, TVs, phone calls, and menu backgrounds still play normally."),
+    row(What::SkipPrologue, Tab::Tools, Kind::Switch, "Skip prologue (start with Jason)", 282, "Starts at the first playable part with Jason, past the prologue, through the title's own -skipToIIS developer start flag. In-game cutscenes and the story after it play normally; turn it off to see the prologue."),
     button(What::Shaders, Scope::Tab(Tab::Tools), "TRANSLATE", [42, 336, 204, 42], "Translates the game's shaders ahead of time. Once after each update; may take a while."),
     button(What::Warm, Scope::Tab(Tab::Tools), "WARM USED", [260, 336, 204, 42], "Compiles what you have met so far, so it does not stutter next time."),
     button(What::WarmAll, Scope::Tab(Tab::Tools), "WARM ALL", [478, 336, 204, 42], "Compiles everything ever recorded. Long the first time; goes on where it was stopped."),
     button(What::ToolsLogs, Scope::Tab(Tab::Tools), "OPEN LOGS FOLDER", [42, 438, 240, 40], "Opens the folder where run logs and launcher output are kept."),
+    button(What::Update, Scope::Tab(Tab::Tools), "CHECK FOR UPDATE", [300, 438, 240, 40], "Checks GitHub for a newer gtlauncher.exe and downloads it next to this program; it replaces this program and restarts when it exits."),
     // --- Global bottom bar ---
     Widget { what: What::StatusArea, scope: Scope::Global, kind: Kind::BottomLink, label: "System status", help: "Click to open Game & Tools or locate the game executable.", at: [28, 572, 850, 64] },
     button(What::Play, Scope::Global, "PLAY", [896, 578, 228, 52], "Starts the game. This window comes back when it ends."),
@@ -369,8 +377,10 @@ fn switch_of(what: What, c: &mut Choices) -> Option<&mut bool> {
         What::Soft => &mut c.soft,
         What::Log => &mut c.log,
         What::GpuOpt => &mut c.gpu_opt,
+        What::LowDetail => &mut c.low_detail,
         What::Prepare => &mut c.prepare,
         What::SkipIntro => &mut c.skip_intro,
+        What::SkipPrologue => &mut c.skip_prologue,
         _ => return None,
     })
 }
@@ -843,6 +853,16 @@ fn draw_inspector(c: &Canvas, s: &State, active_idx: Option<usize>) {
         What::SkipIntro => {
             meta.push(("SCOPE", "Startup intro only (4K)".into(), TEAL));
             meta.push(("CUTSCENES", "Preserved".into(), SUBTEXT));
+        }
+        What::SkipPrologue => {
+            meta.push(("STARTS AT", "First part, with Jason".into(), TEAL));
+            meta.push(("PROLOGUE", if s.choices.skip_prologue { "Skipped".into() } else { "Played".into() }, if s.choices.skip_prologue { TEAL } else { SUBTEXT }));
+            meta.push(("FLAG", "-skipToIIS".into(), DIM));
+        }
+        What::LowDetail => {
+            meta.push(("TEXTURES", "512 texels a side".into(), TEAL));
+            meta.push(("TEXTURE MEMORY", "1 GB level pool".into(), TEAL));
+            meta.push(("DRAW DISTANCE", "40 % (near only)".into(), TEAL));
         }
         What::Browse | What::Prepare | What::Shaders | What::Warm | What::WarmAll | What::ToolsLogs => {
             let found = Path::new(&s.choices.exe).is_file();
@@ -1352,6 +1372,31 @@ pub(super) fn say(window: HWND, text: &str) {
     unsafe { MessageBoxW(window, wide(text).as_ptr(), wide("ReVIctory").as_ptr(), MB_OK | MB_ICONWARNING) };
 }
 
+/// A user clicked "CHECK FOR UPDATE" in the Tools tab.
+/// Runs the GitHub release check on a background thread so the window stays
+/// responsive, then reports the outcome as the bottom status line.
+fn update_click(window: HWND) {
+    let target = window as usize;
+    std::thread::spawn(move || {
+        match crate::update::check_for_update() {
+            Ok(update) => match update {
+                None => status(target as HWND, "gtlauncher is up to date."),
+                Some(info) => match crate::update::apply_update(&info) {
+                    Ok(()) => status(
+                        target as HWND,
+                        &format!(
+                            "Update v{} downloaded next to gtlauncher.exe; it replaces gtlauncher.exe and restarts when this program exits.",
+                            info.tag_name
+                        ),
+                    ),
+                    Err(e) => status(target as HWND, &format!("Update failed: {e:#}")),
+                },
+            },
+            Err(e) => status(target as HWND, &format!("Update check failed: {e:#}")),
+        }
+    });
+}
+
 pub(super) fn hide(window: HWND) {
     // SAFETY: our window.
     unsafe { ShowWindow(window, SW_HIDE) };
@@ -1518,6 +1563,10 @@ fn act(window: HWND, what: What) {
         What::Shaders => vec![Job::Shaders],
         What::Warm => vec![Job::Warm],
         What::WarmAll => vec![Job::WarmAll],
+        What::Update => {
+            update_click(window);
+            return;
+        }
         What::Play if with(|s| s.progress.is_some()).unwrap_or(false) => {
             cancel();
             status(window, "Cancelling...");

@@ -28,6 +28,18 @@ const NOT_SAFE: Set = &[("VICTORY_THIN", "1"), ("VICTORY_JOIN_PARTS", "8"), ("VI
 const RAY_TRACING: Set = &[("VICTORY_BVH_BUILDER", "1")];
 const BORDERLESS: Set = &[("VICTORY_BORDERLESS", "1")];
 const SKIP_INTRO: Set = &[("VICTORY_SKIP_BINK", "intro")];
+/// The world at the lowest detail the title offers, textures capped at 512
+/// texels a side and its texture level pool at its smallest (1,024 MB), and
+/// `VICTORY_NEAR_ONLY` holding its `lodScale` global low (40 %).
+const LOW_DETAIL: Set = &[
+    (
+        "VICTORY_TITLE_QUALITY",
+        "textureQuality=0,terrainQuality=0,terrainShadowQuality=0,treeQuality=0,imposterQuality=0,decalQuality=0,particleQuality=0,particleLightingQuality=0,reflectionQuality=0,mirrorQuality=0,hairQuality=0,ambientLightingQuality=0,lightingQuality=0,tessellation=0,volumetricsQuality=0,scatteringVolumeQuality=0,volumetricsLightingQuality=0,waterQuality=0,waterLightingQuality=0,waterReflectionQuality=0,waterRefractionQuality=0,waterSimulationQuality=0,waterTessellationQuality=0",
+    ),
+    ("VICTORY_TEXTURE_MAX", "512"),
+    ("VICTORY_TITLE_TEX_POOL_MB", "1024"),
+    ("VICTORY_NEAR_ONLY", "0.4"),
+];
 const FRAMEGEN: Set = &[("VICTORY_FSR_FRAMEGEN", "1")];
 const FAST: Set = &[
     ("VICTORY_PORT_GUARD", "1"),
@@ -102,6 +114,13 @@ pub(super) struct Choices {
     pub log: bool,
     /// Skip only the game's 4K startup intro movie (leaves in-game cutscenes intact).
     pub skip_intro: bool,
+    /// Start past the prologue with Jason, through the title's own
+    /// `-skipToIIS` developer flag (passed as its first argument).
+    pub skip_prologue: bool,
+    /// The lowest detail: small textures, small texture level pool, near-only
+    /// draw distance (through `VICTORY_TITLE_QUALITY`, `VICTORY_TEXTURE_MAX`,
+    /// `VICTORY_TITLE_TEX_POOL_MB` and `VICTORY_NEAR_ONLY`).
+    pub low_detail: bool,
     /// Shaders translated and used pipelines warmed before each start.
     pub prepare: bool,
     /// `NAME=value` settings with `;` between them, over all others.
@@ -168,6 +187,8 @@ impl Default for Choices {
             threads: 0,
             log: true,
             skip_intro: false,
+            skip_prologue: true,
+            low_detail: true,
             prepare: false,
             extra: String::new(),
         }
@@ -218,6 +239,8 @@ impl Choices {
         }
         c.log = on("log", c.log);
         c.skip_intro = on("skip_intro", c.skip_intro);
+        c.skip_prologue = on("skip_prologue", c.skip_prologue);
+        c.low_detail = on("low_detail", c.low_detail);
         c.prepare = on("prepare", c.prepare);
         if let Some(profile) = menu.get("fsr_profile") {
             c.fsr = PROFILES.iter().position(|(k, _)| k == profile).unwrap_or(0);
@@ -249,6 +272,8 @@ impl Choices {
             ("threads", threads),
             ("log", bit(self.log)),
             ("skip_intro", bit(self.skip_intro)),
+            ("skip_prologue", bit(self.skip_prologue)),
+            ("low_detail", bit(self.low_detail)),
             ("prepare", bit(self.prepare)),
             ("extra", self.extra.as_str()),
         ];
@@ -278,6 +303,9 @@ impl Choices {
         }
         if self.skip_intro {
             put(SKIP_INTRO);
+        }
+        if self.low_detail {
+            put(LOW_DETAIL);
         }
         if self.fast {
             put(FAST);
@@ -331,6 +359,16 @@ impl Choices {
     pub(super) fn safe(&self) -> bool {
         !self.fast && !self.stream && !self.soft && !self.gpu_opt
     }
+
+    /// The title's own arguments after `--` (`-skipToIIS` first, as the title
+    /// only reads it there).
+    pub(super) fn title_args(&self) -> Vec<String> {
+        let mut args = Vec::new();
+        if self.skip_prologue {
+            args.push("-skipToIIS".to_owned());
+        }
+        args
+    }
 }
 
 /// The settings typed in: `VICTORY_` names only, the rest is left out.
@@ -363,9 +401,18 @@ mod tests {
     }
 
     #[test]
+    fn low_detail_names_only_ones_the_title_offers() {
+        let spec = LOW_DETAIL.iter().find(|(k, _)| *k == "VICTORY_TITLE_QUALITY").expect("the levels").1;
+        let stores = victory_loader::title_quality::parse(spec).expect("a valid level list");
+        assert!(stores.iter().any(|s| victory_loader::title_quality::name_of(s.offset) == "textureQuality"));
+        assert!(stores.len() > 20, "the whole list, not one level");
+    }
+
+    #[test]
     fn the_settings_are_those_of_the_script() {
         let mut ours: std::collections::BTreeSet<(String, String)> = [
-            BASE, SAFE, NOT_SAFE, RAY_TRACING, BORDERLESS, SKIP_INTRO, FRAMEGEN, FAST, FAST_SOFT, GPU_OPT, CBV, STREAM, SOFT, MEMORY,
+            BASE, SAFE, NOT_SAFE, RAY_TRACING, BORDERLESS, SKIP_INTRO, LOW_DETAIL, FRAMEGEN, FAST, FAST_SOFT, GPU_OPT, CBV, STREAM,
+            SOFT, MEMORY,
         ]
         .iter()
         .flat_map(|set| set.iter().map(|&(k, v)| (k.to_owned(), v.to_owned())))
@@ -395,6 +442,8 @@ mod tests {
             threads: 4,
             log: false,
             skip_intro: true,
+            skip_prologue: false,
+            low_detail: false,
             prepare: true,
             extra: "VICTORY_A=1; VICTORY_B=2=3".into(),
         };
@@ -448,6 +497,18 @@ mod tests {
         assert!(!s.contains_key("VICTORY_SKIP_BINK"));
         let skipped = Choices { skip_intro: true, ..Choices::default() }.settings(false);
         assert_eq!(skipped["VICTORY_SKIP_BINK"], "intro");
+        // Low-detail mode caps textures and the texture level pool and holds
+        // the draw distance low; off, none of them is named.
+        assert_eq!(s["VICTORY_TEXTURE_MAX"], "512");
+        assert_eq!(s["VICTORY_TITLE_TEX_POOL_MB"], "1024");
+        assert_eq!(s["VICTORY_NEAR_ONLY"], "0.4");
+        assert!(s["VICTORY_TITLE_QUALITY"].contains("textureQuality=0"));
+        let full = Choices { low_detail: false, ..Choices::default() }.settings(false);
+        assert!(!full.contains_key("VICTORY_NEAR_ONLY"));
+        assert!(!full.contains_key("VICTORY_TITLE_QUALITY"));
+        // The prologue switch is the title's own first argument.
+        assert_eq!(Choices::default().title_args(), ["-skipToIIS"]);
+        assert!(Choices { skip_prologue: false, ..Choices::default() }.title_args().is_empty());
         // Series S mode forces FSR 4K and frame generation off (FSR 4K is Series X only).
         let ss = Choices { series_s: true, fsr: 1, framegen: true, ..Choices::default() }.settings(false);
         assert_eq!((ss["VICTORY_FSR_4K"].as_str(), ss["VICTORY_FSR_FRAMEGEN"].as_str()), ("0", "0"));

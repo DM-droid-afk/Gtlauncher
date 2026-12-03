@@ -518,6 +518,10 @@ fn play_command(c: &Choices, game: &Path, env: &BTreeMap<String, (String, String
     if c.series_s {
         cmd.args(["--console", "series-s"]);
     }
+    let title_args = c.title_args();
+    if !title_args.is_empty() {
+        cmd.arg("--").args(title_args);
+    }
     cmd.env_clear();
     for (k, v) in env.values() {
         cmd.env(k, v);

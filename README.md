@@ -224,6 +224,14 @@ explained at the bottom; `Enter` plays, `Esc` closes.
 | **More** | Any other setting, e.g. `VICTORY_MOUSE_SENS=0.5`, with `;` between several. These win over the rest |
 | **Logs** | Opens `%LOCALAPPDATA%\revictory\logs`. What the game's process printed is in `launcher-output.txt` there |
 
+By default it starts **past the prologue at the first part with Jason** (the title's own
+`-skipToIIS` start flag) and in **low-detail mode**: textures capped at 512 texels a side,
+a 1 GB texture level pool, every quality level at its lowest, and the world drawn at 40 %
+of its distance. **Skip prologue** is under Game & Tools, **Low-detail mode** under
+Performance; both are kept for later runs. The prologue flag is the title's developer
+shortcut and has not been confirmed in a logged run yet; if the build ignores it, the
+prologue plays as usual.
+
 The window hides while the game runs and comes back with its exit code. The FSR profile
 and version, frame generation and the cap are shared with the menu in the game (`F1`);
 the rest is kept in `%LOCALAPPDATA%\revictory\launcher.txt`. All other commands
@@ -248,6 +256,8 @@ the game was set to last.
 | `-Fsr4K <profile> -FsrVersion 4` | FSR 4 where the card has it |
 | `-FrameGen` | With `-Fsr3`/`-Fsr4K`: AMD's FSR frame generation |
 | `-Borderless` | Full-screen window without a frame, the picture at its own size in the middle (black sides on a wider screen) |
+| `-NoSkipPrologue` | Plays the prologue (it is skipped by default: the title's `-skipToIIS` flag starts at the first part with Jason) |
+| `-NoLowDetail` | The console's picture and draw distance (low detail is the default: textures capped at 512 texels a side, a 1 GB texture level pool, every quality level at its lowest, draw distance at 40 %) |
 | `-Build release` | Runs `target\release\gtlauncher.exe` instead of `target\diag` |
 | `-Victory <path>` | Runs another `gtlauncher.exe` with the same settings (to compare builds) |
 | `-Shaders`, `-Warm`, `-WarmAll` | Prepare shaders and pipelines instead of playing ([Quick start](#quick-start)) |
