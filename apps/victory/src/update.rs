@@ -174,6 +174,12 @@ pub fn apply_update(info: &ReleaseInfo) -> Result<()> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    // No console window of the helper flashes while the launcher is still up.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        helper.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
     helper.spawn().with_context(|| "could not spawn the update helper")?;
     Ok(())
 }
